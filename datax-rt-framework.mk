@@ -99,6 +99,44 @@ $(warning Framework checkout not found at $(DATAX_RT_FRAMEWORK_DIR). To build yo
     link it: ln -s /path/to/datax-rt-framework $(DATAX_RT_FRAMEWORK_DIR))
 endif
 
+################################################################################
+# Output folder
+#
+# The framework's cim.mk files write to $(DATAX_RT_FRAMEWORK_ROOT)/build with
+# fixed paths. We do not change the framework, so $(DATAX_RT_FRAMEWORK_ROOT)/build
+# becomes a link to $(DXRT_BUILD_DIR) under $(OUTPUT_DIR). All build artifacts
+# then end up in one folder in the workspace, as in the other targets.
+#
+# This runs when Make reads this file, because examples can be built directly
+# (make e8_mic) without going through a target of ours. An existing real
+# build folder is moved to the output folder once. The link is added to the
+# checkout's .git/info/exclude (local, not a commit), because the framework's
+# .gitignore pattern `build*/` does not match a link.
+################################################################################
+OUTPUT_DIR ?= $(WORKSPACE)/out
+DXRT_BUILD_DIR ?= $(OUTPUT_DIR)/datax-rt-framework
+DXRT_BUILD_LINK := $(DATAX_RT_FRAMEWORK_ROOT)/build
+
+ifneq ($(wildcard $(DATAX_RT_FRAMEWORK_ROOT)/.),)
+dxrt_link_error := $(shell \
+    mkdir -p "$(OUTPUT_DIR)" || exit 1; \
+    if [ -d "$(DXRT_BUILD_LINK)" ] && [ ! -L "$(DXRT_BUILD_LINK)" ]; then \
+        if [ -e "$(DXRT_BUILD_DIR)" ]; then \
+            echo "both $(DXRT_BUILD_LINK) and $(DXRT_BUILD_DIR) exist"; exit 0; \
+        fi; \
+        mv "$(DXRT_BUILD_LINK)" "$(DXRT_BUILD_DIR)" || exit 1; \
+    fi; \
+    mkdir -p "$(DXRT_BUILD_DIR)" || exit 1; \
+    [ "$$(readlink "$(DXRT_BUILD_LINK)")" = "$(DXRT_BUILD_DIR)" ] || \
+        ln -sfn "$(DXRT_BUILD_DIR)" "$(DXRT_BUILD_LINK)"; \
+    if [ -d "$(DATAX_RT_FRAMEWORK_ROOT)/.git/info" ] && \
+       ! grep -qx "/build" "$(DATAX_RT_FRAMEWORK_ROOT)/.git/info/exclude" 2>/dev/null; then \
+        echo "/build" >> "$(DATAX_RT_FRAMEWORK_ROOT)/.git/info/exclude"; \
+    fi \
+    2>&1)
+$(if $(dxrt_link_error),$(error Cannot link the build folder: $(dxrt_link_error)))
+endif
+
 # The example directories whose cim.mk files are included, in the order they
 # are listed. The external-package tutorial container is excluded; its nested
 # package is enabled explicitly through DATAX_RT_PACKAGE_PATH, not as a
@@ -152,7 +190,7 @@ datax-rt-framework-build: $(DXRT_CRAMFS_BUILD)
 datax-rt-framework-clean:
 	@$(if $(DXRT_EXAMPLE_GIVEN),\
 	  env $(DXRT_ENV) $(MAKE) --no-print-directory $(DXRT_EXAMPLE)-clean,\
-	  rm -rf "$(DATAX_RT_FRAMEWORK_ROOT)/build")
+	  rm -rf "$(DXRT_BUILD_DIR)")
 
 datax-rt-framework-test:
 	cd "$(DATAX_RT_FRAMEWORK_ROOT)" && env $(DXRT_ENV) cmake --workflow --preset tests-linux
