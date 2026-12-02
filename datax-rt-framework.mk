@@ -119,8 +119,12 @@ HAS_BIN = [ -f "$(1)" ]
 sdk-run:
 	@env $(DXRT_ENV) $(MAKE) --no-print-directory datax-rt-framework-run
 
+# mkrootfs.sh needs mkcramfs, built by cramfs-tools.mk. Only when the cramfs-tools
+# git is in the workspace.
+DXRT_CRAMFS_BUILD := $(if $(wildcard $(CRAMFS_TOOLS_DIR)),cramfs-tools-build)
+
 # One sub-make per phase. -k keeps building the other examples after a failure.
-datax-rt-framework-build:
+datax-rt-framework-build: $(DXRT_CRAMFS_BUILD)
 	@env $(DXRT_ENV) $(MAKE) -k --no-print-directory $(addsuffix -build,$(DXRT_EXAMPLES))
 
 datax-rt-framework-clean:
