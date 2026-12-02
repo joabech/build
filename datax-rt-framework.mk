@@ -4,7 +4,7 @@
 ################################################################################
 # Environment for the tools
 #
-# Nothing is exported and no shell activation is needed. The paths are Make variables from
+# No shell activation is needed. Nothing should be exported (see the TEMPORARY export below). The paths are Make variables from
 # sdk.yml; DXRT_ENV hands them, and the tool PATH, to the one command that needs them. Put
 # $(DXRT_ENV) after `env` in front of the command.
 ################################################################################
@@ -55,6 +55,28 @@ DXRT_ENV = $(foreach v,$(DXRT_ENV_VARS),'$(v)=$($(v))') \
            "PATH=$(call dxrt_colon_list,$(DXRT_PATH_DIRS)):$$PATH" \
            "CMAKE_PREFIX_PATH=$(DXRT_CMAKE_PATH)$${CMAKE_PREFIX_PATH:+:$$CMAKE_PREFIX_PATH}" \
            "CMAKE_BUILD_PARALLEL_LEVEL=$${CMAKE_BUILD_PARALLEL_LEVEL:-$(DXRT_NPROC)}"
+
+# TEMPORARY: export the same environment, so that example targets run directly
+# (make e8_mic, make iio_demo-build, ...) also see it. Their cim.mk files call
+# cmake without `env $(DXRT_ENV)`.
+#
+# We would like to avoid `export`. It works like a global variable in C: every
+# recipe now sees these names, and they can shadow variables of other
+# components when datax-rt-framework is used together with them. The goal is
+# still to pass the values only to the command that needs them, with
+# $(DXRT_ENV). Remove these exports when the cim.mk files do that.
+export $(DXRT_ENV_VARS)
+# Sub-makes read this file again; prepend only once.
+dxrt_path_prefix := $(call dxrt_colon_list,$(DXRT_PATH_DIRS))
+export PATH := $(strip \
+    $(if $(findstring $(dxrt_path_prefix):,$(PATH)),\
+         $(PATH),\
+         $(dxrt_path_prefix):$(PATH)))
+export CMAKE_PREFIX_PATH := $(strip \
+    $(if $(findstring $(DXRT_CMAKE_PATH),$(CMAKE_PREFIX_PATH)),\
+         $(CMAKE_PREFIX_PATH),\
+         $(DXRT_CMAKE_PATH)$(if $(CMAKE_PREFIX_PATH),:$(CMAKE_PREFIX_PATH))))
+export CMAKE_BUILD_PARALLEL_LEVEL ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
 
 ################################################################################
 # Examples and packages
