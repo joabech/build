@@ -8,30 +8,64 @@
 # sdk.yml; DXRT_ENV hands them, and the tool PATH, to the one command that needs them. Put
 # $(DXRT_ENV) after `env` in front of the command.
 ################################################################################
+dxrt_empty :=
+dxrt_space := $(dxrt_empty) $(dxrt_empty)
+
 DATAX_RT_FRAMEWORK_WORKSPACE ?= $(WORKSPACE)
-ALIF_APSS_IMAGES ?= $(ALIF_APSS_DIR)
-ALIF_APSS_SYSROOT ?= $(ALIF_APSS_DIR)/sysroot
-DXRT_ENV_VARS := DATAX_RT_FRAMEWORK_ROOT DATAX_RT_FRAMEWORK_WORKSPACE DXRT_VENV \
-    DATAX_RT_PACKAGE_ALIF_ROOT DATAX_RT_PACKAGE_PATH ZEPHYR_WORKSPACE ZEPHYR_BASE ZEPHYR_SDK_DIR \
-    ZEPHYR_SDK_INSTALL_DIR MAXIM_LIBRARIES ARM_NONE_EABI_DIR DXRT_LLVM_BIN JLINK_DIR \
-    ALIF_SETOOLS_DIR ALIF_APSS_IMAGES ALIF_APSS_SYSROOT CRAMFS_TOOLS_DIR
+ALIF_APSS_IMAGES             ?= $(ALIF_APSS_DIR)
+ALIF_APSS_SYSROOT            ?= $(ALIF_APSS_DIR)/sysroot
+
+DXRT_ENV_VARS := DATAX_RT_FRAMEWORK_ROOT \
+                 DATAX_RT_FRAMEWORK_WORKSPACE \
+                 DXRT_VENV \
+                 DATAX_RT_PACKAGE_ALIF_ROOT \
+                 DATAX_RT_PACKAGE_PATH \
+                 ZEPHYR_WORKSPACE \
+                 ZEPHYR_BASE \
+                 ZEPHYR_SDK_DIR \
+                 ZEPHYR_SDK_INSTALL_DIR \
+                 MAXIM_LIBRARIES \
+                 ARM_NONE_EABI_DIR \
+                 DXRT_LLVM_BIN \
+                 JLINK_DIR \
+                 ALIF_SETOOLS_DIR \
+                 ALIF_APSS_IMAGES \
+                 ALIF_APSS_SYSROOT \
+                 CRAMFS_TOOLS_DIR
+
+# Colon-separated lists, one entry per line.
+DXRT_PATH_DIRS := $(DXRT_VENV)/bin \
+                  $(ARM_NONE_EABI_DIR)/bin \
+                  $(DXRT_LLVM_BIN) \
+                  $(JLINK_DIR) \
+                  $(DATAX_RT_FRAMEWORK_ROOT)/scripts
+
+DXRT_CMAKE_PREFIX_DIRS := $(DATAX_RT_FRAMEWORK_ROOT)/cmake \
+                          $(WORKSPACE)/cmake-packages
+
+dxrt_colon_list = $(subst $(dxrt_space),:,$(strip $(1)))
+
+DXRT_CMAKE_PATH = $(call dxrt_colon_list,$(DXRT_CMAKE_PREFIX_DIRS))
+DXRT_NPROC = $$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+
+# Non-empty when DXRT_EXAMPLE was given on the command line or in the environment.
+DXRT_EXAMPLE_GIVEN := $(if $(filter-out undefined default file,$(origin DXRT_EXAMPLE)),yes)
+
 DXRT_ENV = $(foreach v,$(DXRT_ENV_VARS),'$(v)=$($(v))') \
-    "PATH=$(DXRT_VENV)/bin:$(ARM_NONE_EABI_DIR)/bin:$(DXRT_LLVM_BIN):$(JLINK_DIR):$(DATAX_RT_FRAMEWORK_ROOT)/scripts:$$PATH" \
-    "CMAKE_PREFIX_PATH=$(DATAX_RT_FRAMEWORK_ROOT)/cmake:$(WORKSPACE)/cmake-packages$${CMAKE_PREFIX_PATH:+:$$CMAKE_PREFIX_PATH}" \
-    "CMAKE_BUILD_PARALLEL_LEVEL=$${CMAKE_BUILD_PARALLEL_LEVEL:-$$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)}"
+           "PATH=$(call dxrt_colon_list,$(DXRT_PATH_DIRS)):$$PATH" \
+           "CMAKE_PREFIX_PATH=$(DXRT_CMAKE_PATH)$${CMAKE_PREFIX_PATH:+:$$CMAKE_PREFIX_PATH}" \
+           "CMAKE_BUILD_PARALLEL_LEVEL=$${CMAKE_BUILD_PARALLEL_LEVEL:-$(DXRT_NPROC)}"
 
 ################################################################################
 # Examples and packages
 #
 # Framework examples (examples/*) and workspace apps (apps/*) are always part
-# of the SDK build.
-# Explicit DATAX_RT_PACKAGE_PATH roots expose package examples to the
-# workspace. Examples select their own build dependencies through
-# DXRT_REQUIRED_PACKAGE_IDS.
+# of the SDK build. Explicit DATAX_RT_PACKAGE_PATH roots expose package
+# examples to the workspace. Examples select their own build dependencies
+# through DXRT_REQUIRED_PACKAGE_IDS.
 ################################################################################
-dxrt_empty :=
-dxrt_space := $(dxrt_empty) $(dxrt_empty)
 DXRT_SDK_PACKAGE_DIRS := $(sort $(subst :,$(dxrt_space),$(DATAX_RT_PACKAGE_PATH)))
+
 $(foreach dir,$(DXRT_SDK_PACKAGE_DIRS),$(if $(wildcard $(dir)/dxrt-package.yaml \
     $(dir)/targets/. $(dir)/modules/CMakeLists.txt),,\
     $(error DATAX_RT_PACKAGE_PATH entry '$(dir)' is not a package root)))
@@ -49,8 +83,10 @@ endif
 # framework example.
 DXRT_SDK_FRAMEWORK_EXAMPLE_DIRS := $(filter-out %/external_package/,$(wildcard \
     $(DATAX_RT_FRAMEWORK_DIR)/examples/*/))
+
 DXRT_SDK_EXAMPLE_DIRS := $(sort $(DXRT_SDK_FRAMEWORK_EXAMPLE_DIRS) $(wildcard apps/*/)) \
     $(foreach dir,$(DXRT_SDK_PACKAGE_DIRS),$(sort $(wildcard $(dir)/examples/*/)))
+
 DXRT_SDK_EXAMPLE_DIRS := $(patsubst %/,%,$(DXRT_SDK_EXAMPLE_DIRS))
 DXRT_SDK_EXAMPLES := $(notdir $(DXRT_SDK_EXAMPLE_DIRS))
 
@@ -78,7 +114,7 @@ sdk-run:
 	@env $(DXRT_ENV) $(MAKE) --no-print-directory datax-rt-framework-run
 
 datax-rt-framework-build:
-	@if [ "$(origin DXRT_EXAMPLE)" = "command line" ] || [ "$(origin DXRT_EXAMPLE)" = "environment" ] || [ "$(origin DXRT_EXAMPLE)" = "environment override" ]; then \
+	@if [ -n "$(DXRT_EXAMPLE_GIVEN)" ]; then \
 	  env $(DXRT_ENV) $(MAKE) --no-print-directory $(DXRT_EXAMPLE)-build; \
 	else \
 	  echo "No DXRT_EXAMPLE override; building all examples and apps..."; \
@@ -98,7 +134,7 @@ datax-rt-framework-build:
 	fi
 
 datax-rt-framework-clean:
-	@if [ "$(origin DXRT_EXAMPLE)" = "command line" ] || [ "$(origin DXRT_EXAMPLE)" = "environment" ] || [ "$(origin DXRT_EXAMPLE)" = "environment override" ]; then \
+	@if [ -n "$(DXRT_EXAMPLE_GIVEN)" ]; then \
 	  env $(DXRT_ENV) $(MAKE) --no-print-directory $(DXRT_EXAMPLE)-clean; \
 	else \
 	  echo "No DXRT_EXAMPLE override; removing entire build directory..."; \
@@ -123,25 +159,32 @@ datax-rt-framework-help:
 	@echo "  make sdk-envsetup      provision the complete workspace"
 	@echo ""
 	@echo "Current example: DXRT_EXAMPLE=$(DXRT_EXAMPLE)"
-	@echo "  make sdk-build         build DXRT_EXAMPLE, or ALL examples/apps if DXRT_EXAMPLE is not overridden"
-	@echo "  make sdk-clean         clean DXRT_EXAMPLE, or the entire build directory if DXRT_EXAMPLE is not overridden"
-	@echo "  make sdk-test          run the host unit and integration tests (cmake --workflow --preset tests-linux)"
-	@echo "  make sdk-run           build, prepare, and flash/run DXRT_EXAMPLE (always a single example)"
-	@echo "  make sdk-flash         flash DXRT_EXAMPLE   (embedded examples only; always a single example)"
+	@echo "  make sdk-build         build DXRT_EXAMPLE, or ALL examples/apps if" \
+	      "DXRT_EXAMPLE is not overridden"
+	@echo "  make sdk-clean         clean DXRT_EXAMPLE, or the entire build directory if" \
+	      "DXRT_EXAMPLE is not overridden"
+	@echo "  make sdk-test          run the host unit and integration tests (cmake" \
+	      "--workflow --preset tests-linux)"
+	@echo "  make sdk-run           build, prepare, and flash/run DXRT_EXAMPLE (always a" \
+	      "single example)"
+	@echo "  make sdk-flash         flash DXRT_EXAMPLE   (embedded examples only; always a" \
+	      "single example)"
 	@echo "  make sdk-help          show this, or DXRT_EXAMPLE=<name> for its own -help"
 	@echo ""
 	@echo "Override the default with DXRT_EXAMPLE=<name>. build/clean fall back to acting on ALL"
 	@echo "examples/apps when not overridden; run/flash always act on a single example."
 	@echo ""
-	@echo "Multi-board examples act on every board unless you pick one: make sdk-build DXRT_EXAMPLE=<name> DXRT_TARGET=<board/soc/subsystem>"
+	@echo "Multi-board examples act on every board unless you pick one: make sdk-build" \
+	      "DXRT_EXAMPLE=<name> DXRT_TARGET=<board/soc/subsystem>"
 	@echo "DXRT_TARGET has no default; an example that needs one reports its supported values."
 	@echo ""
-	@echo "Or drive one directly: make <name> / <name>-build / <name>-run / <name>-flash / <name>-clean / <name>-help"
+	@echo "Or drive one directly: make <name> / <name>-build / <name>-run / <name>-flash /" \
+	      "<name>-clean / <name>-help"
 	@echo ""
 	@echo "Package roots: $(if $(DXRT_SDK_PACKAGE_DIRS),$(DXRT_SDK_PACKAGE_DIRS),none)"
 	@echo "Available examples and apps:"
 	@$(foreach name,$(DXRT_SDK_EXAMPLES),echo "    $(name)";)
-	@if [ "$(origin DXRT_EXAMPLE)" = "command line" ] || [ "$(origin DXRT_EXAMPLE)" = "environment" ] || [ "$(origin DXRT_EXAMPLE)" = "environment override" ]; then \
+	@if [ -n "$(DXRT_EXAMPLE_GIVEN)" ]; then \
 	  echo ""; \
 	  echo "--------------------------------------------------------------------------------"; \
 	  echo ""; \
@@ -162,7 +205,11 @@ ZEPHYR_WORKSPACE ?= $(WORKSPACE)/zephyr-ws
 # configuration. The venv comes first on PATH because west looks up the venv's
 # cmake there and sdk-envsetup runs before
 # the workspace is activated.
-DXRT_WEST = cd "$(ZEPHYR_WORKSPACE)" && env -u ZEPHYR_BASE PATH="$(DXRT_VENV)/bin:$$PATH" WEST_CONFIG_LOCAL="$(ZEPHYR_WORKSPACE)/.west/config" "$(DXRT_WEST_BIN)"
+DXRT_WEST = cd "$(ZEPHYR_WORKSPACE)" && \
+            env -u ZEPHYR_BASE \
+                PATH="$(DXRT_VENV)/bin:$$PATH" \
+                WEST_CONFIG_LOCAL="$(ZEPHYR_WORKSPACE)/.west/config" \
+                "$(DXRT_WEST_BIN)"
 
 # Written by hand instead of `west init -l`, which resolves a symlinked
 # (injected) checkout and would create .west next to its target. An existing
@@ -170,21 +217,26 @@ DXRT_WEST = cd "$(ZEPHYR_WORKSPACE)" && env -u ZEPHYR_BASE PATH="$(DXRT_VENV)/bi
 # silently.
 datax-rt-framework-west-config:
 	@test -f "$(DATAX_RT_FRAMEWORK_DIR)/$(DXRT_WEST_MANIFEST_FILE)" || { \
-	  echo "ERROR: west manifest not found: $(DATAX_RT_FRAMEWORK_DIR)/$(DXRT_WEST_MANIFEST_FILE)" >&2; exit 1; }
+	  echo "ERROR: west manifest not found:" \
+	       "$(DATAX_RT_FRAMEWORK_DIR)/$(DXRT_WEST_MANIFEST_FILE)" >&2; exit 1; }
 	@test ! -e "$(WORKSPACE)/.west" || { \
-	  echo "ERROR: root-level .west found; create a new CIM workspace for the zephyr-ws layout." >&2; exit 1; }
+	  echo "ERROR: root-level .west found;" \
+	       "create a new CIM workspace for the zephyr-ws layout." >&2; exit 1; }
 	@mkdir -p "$(ZEPHYR_WORKSPACE)"
-	@if [ -e "$(ZEPHYR_WORKSPACE)/datax-rt-framework" ] || [ -L "$(ZEPHYR_WORKSPACE)/datax-rt-framework" ]; then \
+	@if [ -e "$(ZEPHYR_WORKSPACE)/datax-rt-framework" ] || \
+	   [ -L "$(ZEPHYR_WORKSPACE)/datax-rt-framework" ]; then \
 	  test -L "$(ZEPHYR_WORKSPACE)/datax-rt-framework" && \
 	  test "$(ZEPHYR_WORKSPACE)/datax-rt-framework" -ef "$(DATAX_RT_FRAMEWORK_DIR)" || { \
-	    echo "ERROR: $(ZEPHYR_WORKSPACE)/datax-rt-framework is not a symlink to the active checkout." >&2; exit 1; }; \
+	    echo "ERROR: $(ZEPHYR_WORKSPACE)/datax-rt-framework" \
+	         "is not a symlink to the active checkout." >&2; exit 1; }; \
 	else \
 	  ln -s "$(DATAX_RT_FRAMEWORK_DIR)" "$(ZEPHYR_WORKSPACE)/datax-rt-framework"; \
 	fi
 	@if [ -f "$(ZEPHYR_WORKSPACE)/.west/config" ]; then \
 	  grep -qx "path = datax-rt-framework" "$(ZEPHYR_WORKSPACE)/.west/config" && \
 	  grep -qx "file = $(DXRT_WEST_MANIFEST_FILE)" "$(ZEPHYR_WORKSPACE)/.west/config" || { \
-	    echo "ERROR: $(ZEPHYR_WORKSPACE)/.west selects a different west manifest; refusing to switch." >&2; exit 1; }; \
+	    echo "ERROR: $(ZEPHYR_WORKSPACE)/.west selects a different west manifest;" \
+	         "refusing to switch." >&2; exit 1; }; \
 	else \
 	  mkdir -p "$(ZEPHYR_WORKSPACE)/.west" && \
 	  printf '[manifest]\npath = datax-rt-framework\nfile = %s\n\n[update]\nnarrow = true\n' \
@@ -195,7 +247,8 @@ datax-rt-framework-west-config:
 # for it. With -no-mirror the marker still lists a default mirror_path, so
 # no_mirror has to be checked as well.
 datax-rt-framework-west-sync: datax-rt-framework-west-config
-	@marker() { sed -n "s/^$$1:[[:space:]]*//p" "$(WORKSPACE)/.workspace" 2>/dev/null | head -n 1 | tr -d "\"'"; }; \
+	@marker() { sed -n "s/^$$1:[[:space:]]*//p" "$(WORKSPACE)/.workspace" 2>/dev/null | \
+	            head -n 1 | tr -d "\"'"; }; \
 	mirror="$$(marker mirror_path)"; \
 	if [ "$$(marker no_mirror)" != true ] && [ -n "$$mirror" ]; then \
 	  cache="--auto-cache $$mirror/west"; \
