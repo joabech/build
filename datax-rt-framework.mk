@@ -90,6 +90,9 @@ DXRT_SDK_EXAMPLE_DIRS := $(sort $(DXRT_SDK_FRAMEWORK_EXAMPLE_DIRS) $(wildcard ap
 DXRT_SDK_EXAMPLE_DIRS := $(patsubst %/,%,$(DXRT_SDK_EXAMPLE_DIRS))
 DXRT_SDK_EXAMPLES := $(notdir $(DXRT_SDK_EXAMPLE_DIRS))
 
+# The example named on the command line or in the environment, otherwise all of them.
+DXRT_EXAMPLES := $(if $(DXRT_EXAMPLE_GIVEN),$(DXRT_EXAMPLE),$(DXRT_SDK_EXAMPLES))
+
 include $(wildcard $(addsuffix /cim.mk,$(DXRT_SDK_PACKAGE_DIRS)))
 include $(wildcard $(addsuffix /cim.mk,$(DXRT_SDK_EXAMPLE_DIRS)))
 
@@ -110,46 +113,26 @@ HAS_CMAKE_TARGET = $(1) --build --preset "$(2)" --target help 2>/dev/null | grep
 # Usage: $(call HAS_BIN,<path>)
 HAS_BIN = [ -f "$(1)" ]
 
+################################################################################
+# Makefile targets
+################################################################################
 sdk-run:
 	@env $(DXRT_ENV) $(MAKE) --no-print-directory datax-rt-framework-run
 
+# One sub-make per phase. -k keeps building the other examples after a failure.
 datax-rt-framework-build:
-	@if [ -n "$(DXRT_EXAMPLE_GIVEN)" ]; then \
-	  env $(DXRT_ENV) $(MAKE) --no-print-directory $(DXRT_EXAMPLE)-build; \
-	else \
-	  echo "No DXRT_EXAMPLE override; building all examples and apps..."; \
-	  if [ -z "$(DXRT_SDK_EXAMPLES)" ]; then \
-	    echo "ERROR: no examples found under $(DATAX_RT_FRAMEWORK_DIR)/examples or apps/." >&2; \
-	    exit 1; \
-	  fi; \
-	  failed=""; \
-	  for name in $(DXRT_SDK_EXAMPLES); do \
-	    echo "=== Building $$name ==="; \
-	    env $(DXRT_ENV) $(MAKE) --no-print-directory $$name-build || failed="$$failed $$name"; \
-	  done; \
-	  if [ -n "$$failed" ]; then \
-	    echo "Failed to build:$$failed" >&2; \
-	    exit 1; \
-	  fi; \
-	fi
+	@env $(DXRT_ENV) $(MAKE) -k --no-print-directory $(addsuffix -build,$(DXRT_EXAMPLES))
 
 datax-rt-framework-clean:
-	@if [ -n "$(DXRT_EXAMPLE_GIVEN)" ]; then \
-	  env $(DXRT_ENV) $(MAKE) --no-print-directory $(DXRT_EXAMPLE)-clean; \
-	else \
-	  echo "No DXRT_EXAMPLE override; removing entire build directory..."; \
-	  rm -rf "$(DATAX_RT_FRAMEWORK_ROOT)/build"; \
-	fi
+	@$(if $(DXRT_EXAMPLE_GIVEN),\
+	  env $(DXRT_ENV) $(MAKE) --no-print-directory $(DXRT_EXAMPLE)-clean,\
+	  rm -rf "$(DATAX_RT_FRAMEWORK_ROOT)/build")
 
 datax-rt-framework-test:
 	cd "$(DATAX_RT_FRAMEWORK_ROOT)" && env $(DXRT_ENV) cmake --workflow --preset tests-linux
 
 datax-rt-framework-flash:
-	@if $(MAKE) -n $(DXRT_EXAMPLE)-flash >/dev/null 2>&1; then \
-	  env $(DXRT_ENV) $(MAKE) --no-print-directory $(DXRT_EXAMPLE)-flash; \
-	else \
-	  echo "$(DXRT_EXAMPLE) has no flash target (host-only example)"; \
-	fi
+	@env $(DXRT_ENV) $(MAKE) --no-print-directory $(DXRT_EXAMPLE)-flash
 
 datax-rt-framework-run:
 	@env $(DXRT_ENV) $(MAKE) --no-print-directory $(DXRT_EXAMPLE)-run
