@@ -2,23 +2,23 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 ################################################################################
-# Workspace activation
+# Environment for the tools
 #
-# Build commands need the environment from `source dxrt-setup.sh`, which also
-# supplies the package roots read below. Setup and help goals run before the
-# workspace is provisioned or activated, so they are exempt. realpath tolerates
-# a workspace reached through a symlink.
+# Nothing is exported and no shell activation is needed. The paths are Make variables from
+# sdk.yml; DXRT_ENV hands them, and the tool PATH, to the one command that needs them. Put
+# $(DXRT_ENV) after `env` in front of the command.
 ################################################################################
-DXRT_SDK_UNACTIVATED_GOALS := sdk-envsetup install-% sdk-help %-help datax-rt-framework-west-% \
-    datax-rt-framework-zephyr-pip-deps
-DXRT_SDK_ACTIVATED := $(if $(filter $(realpath $(WORKSPACE)),\
-    $(realpath $(DATAX_RT_FRAMEWORK_WORKSPACE))),yes)
-ifneq ($(DXRT_SDK_ACTIVATED),yes)
-ifneq ($(filter-out $(DXRT_SDK_UNACTIVATED_GOALS),$(or $(MAKECMDGOALS),all)),)
-$(error Workspace $(WORKSPACE) is not activated in this shell. \
-    Run: source $(WORKSPACE)/dxrt-setup.sh)
-endif
-endif
+DATAX_RT_FRAMEWORK_WORKSPACE ?= $(WORKSPACE)
+ALIF_APSS_IMAGES ?= $(ALIF_APSS_DIR)
+ALIF_APSS_SYSROOT ?= $(ALIF_APSS_DIR)/sysroot
+DXRT_ENV_VARS := DATAX_RT_FRAMEWORK_ROOT DATAX_RT_FRAMEWORK_WORKSPACE DXRT_VENV \
+    DATAX_RT_PACKAGE_ALIF_ROOT DATAX_RT_PACKAGE_PATH ZEPHYR_WORKSPACE ZEPHYR_BASE ZEPHYR_SDK_DIR \
+    ZEPHYR_SDK_INSTALL_DIR MAXIM_LIBRARIES ARM_NONE_EABI_DIR DXRT_LLVM_BIN JLINK_DIR \
+    ALIF_SETOOLS_DIR ALIF_APSS_IMAGES ALIF_APSS_SYSROOT CRAMFS_TOOLS_DIR
+DXRT_ENV = $(foreach v,$(DXRT_ENV_VARS),'$(v)=$($(v))') \
+    "PATH=$(DXRT_VENV)/bin:$(ARM_NONE_EABI_DIR)/bin:$(DXRT_LLVM_BIN):$(JLINK_DIR):$(DATAX_RT_FRAMEWORK_ROOT)/scripts:$$PATH" \
+    "CMAKE_PREFIX_PATH=$(DATAX_RT_FRAMEWORK_ROOT)/cmake:$(WORKSPACE)/cmake-packages$${CMAKE_PREFIX_PATH:+:$$CMAKE_PREFIX_PATH}" \
+    "CMAKE_BUILD_PARALLEL_LEVEL=$${CMAKE_BUILD_PARALLEL_LEVEL:-$$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)}"
 
 ################################################################################
 # Examples and packages
@@ -75,11 +75,11 @@ HAS_CMAKE_TARGET = $(1) --build --preset "$(2)" --target help 2>/dev/null | grep
 HAS_BIN = [ -f "$(1)" ]
 
 sdk-run:
-	@$(MAKE) --no-print-directory datax-rt-framework-run
+	@env $(DXRT_ENV) $(MAKE) --no-print-directory datax-rt-framework-run
 
 datax-rt-framework-build:
 	@if [ "$(origin DXRT_EXAMPLE)" = "command line" ] || [ "$(origin DXRT_EXAMPLE)" = "environment" ] || [ "$(origin DXRT_EXAMPLE)" = "environment override" ]; then \
-	  $(MAKE) --no-print-directory $(DXRT_EXAMPLE)-build; \
+	  env $(DXRT_ENV) $(MAKE) --no-print-directory $(DXRT_EXAMPLE)-build; \
 	else \
 	  echo "No DXRT_EXAMPLE override; building all examples and apps..."; \
 	  if [ -z "$(DXRT_SDK_EXAMPLES)" ]; then \
@@ -89,7 +89,7 @@ datax-rt-framework-build:
 	  failed=""; \
 	  for name in $(DXRT_SDK_EXAMPLES); do \
 	    echo "=== Building $$name ==="; \
-	    $(MAKE) --no-print-directory $$name-build || failed="$$failed $$name"; \
+	    env $(DXRT_ENV) $(MAKE) --no-print-directory $$name-build || failed="$$failed $$name"; \
 	  done; \
 	  if [ -n "$$failed" ]; then \
 	    echo "Failed to build:$$failed" >&2; \
@@ -99,28 +99,27 @@ datax-rt-framework-build:
 
 datax-rt-framework-clean:
 	@if [ "$(origin DXRT_EXAMPLE)" = "command line" ] || [ "$(origin DXRT_EXAMPLE)" = "environment" ] || [ "$(origin DXRT_EXAMPLE)" = "environment override" ]; then \
-	  $(MAKE) --no-print-directory $(DXRT_EXAMPLE)-clean; \
+	  env $(DXRT_ENV) $(MAKE) --no-print-directory $(DXRT_EXAMPLE)-clean; \
 	else \
 	  echo "No DXRT_EXAMPLE override; removing entire build directory..."; \
 	  rm -rf "$(DATAX_RT_FRAMEWORK_ROOT)/build"; \
 	fi
 
 datax-rt-framework-test:
-	cd "$(DATAX_RT_FRAMEWORK_ROOT)" && cmake --workflow --preset tests-linux
+	cd "$(DATAX_RT_FRAMEWORK_ROOT)" && env $(DXRT_ENV) cmake --workflow --preset tests-linux
 
 datax-rt-framework-flash:
 	@if $(MAKE) -n $(DXRT_EXAMPLE)-flash >/dev/null 2>&1; then \
-	  $(MAKE) --no-print-directory $(DXRT_EXAMPLE)-flash; \
+	  env $(DXRT_ENV) $(MAKE) --no-print-directory $(DXRT_EXAMPLE)-flash; \
 	else \
 	  echo "$(DXRT_EXAMPLE) has no flash target (host-only example)"; \
 	fi
 
 datax-rt-framework-run:
-	@$(MAKE) --no-print-directory $(DXRT_EXAMPLE)-run
+	@env $(DXRT_ENV) $(MAKE) --no-print-directory $(DXRT_EXAMPLE)-run
 
 datax-rt-framework-help:
 	@echo "Workspace:"
-	@echo "  source dxrt-setup.sh   activate the workspace in your shell (required before building)"
 	@echo "  make sdk-envsetup      provision the complete workspace"
 	@echo ""
 	@echo "Current example: DXRT_EXAMPLE=$(DXRT_EXAMPLE)"
@@ -140,14 +139,13 @@ datax-rt-framework-help:
 	@echo "Or drive one directly: make <name> / <name>-build / <name>-run / <name>-flash / <name>-clean / <name>-help"
 	@echo ""
 	@echo "Package roots: $(if $(DXRT_SDK_PACKAGE_DIRS),$(DXRT_SDK_PACKAGE_DIRS),none)"
-	@$(if $(DXRT_SDK_ACTIVATED),:,echo "  (shell not activated: source dxrt-setup.sh before building)")
 	@echo "Available examples and apps:"
 	@$(foreach name,$(DXRT_SDK_EXAMPLES),echo "    $(name)";)
 	@if [ "$(origin DXRT_EXAMPLE)" = "command line" ] || [ "$(origin DXRT_EXAMPLE)" = "environment" ] || [ "$(origin DXRT_EXAMPLE)" = "environment override" ]; then \
 	  echo ""; \
 	  echo "--------------------------------------------------------------------------------"; \
 	  echo ""; \
-	  $(MAKE) --no-print-directory $(DXRT_EXAMPLE)-help; \
+	  env $(DXRT_ENV) $(MAKE) --no-print-directory $(DXRT_EXAMPLE)-help; \
 	fi
 
 ################################################################################
